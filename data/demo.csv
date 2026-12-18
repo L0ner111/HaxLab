@@ -1,0 +1,4 @@
+﻿source,patch_version,region,sample_scope,updated_at,champion_id,champion,title,aliases,roles,stage,baseline,augment_id,augment,rarity,win_rate,pick_rate,game_count
+模拟测试,DEMO,测试,合成样本,2026-12-18T00:00:00,1,安妮,黑暗之女,火女,法师,1,0.50,A,测试样本甲,白银,0.54,0.2,600
+模拟测试,DEMO,测试,合成样本,2026-12-18T00:00:00,1,安妮,黑暗之女,火女,法师,1,0.50,B,测试样本乙,黄金,0.59,0.1,800
+模拟测试,DEMO,测试,合成样本,2026-12-18T00:00:00,1,安妮,黑暗之女,火女,法师,1,0.50,C,测试样本丙,棱彩,0.70,0.01,10
