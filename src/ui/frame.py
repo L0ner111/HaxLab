@@ -14,7 +14,7 @@ class Title(QFrame):
         row.setSpacing(0)
         row.addWidget(glyph('logo', size=21))
         row.addWidget(text('   HexLab  ·  海克斯实验室   ', 13, 'ink', True))
-        row.addWidget(text('v0.2.1', 12))
+        row.addWidget(text('v0.2.2', 12))
         row.addStretch()
         for label in self.findChildren(QLabel):
             label.setAttribute(Qt.WA_TransparentForMouseEvents)

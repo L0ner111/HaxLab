@@ -22,7 +22,9 @@ def test_match(monkeypatch):
     a,b=list(w.directory)[:2]
     w.worker.path='offline.png'
     w.choose_loading(([a],a))
-    assert not w.locked
+    assert w.locked == w.hero.currentData() == a
+    assert not w.hero.isEnabled()
+    w.release_hero()
     w.worker.path=None
     w.choose_loading(([a],a))
     state[1]='other'
