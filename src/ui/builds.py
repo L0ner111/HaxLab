@@ -3,6 +3,10 @@ from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushBu
 from src.ui.overlay import display_area
 
 
+from PySide6.QtWidgets import QDialog, QDialogButtonBox, QComboBox
+from src.recommendation.advice import advice
+
+
 class BuildPanel(QWidget):
     def __init__(self, settings):
         super().__init__(None, Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus)
@@ -31,6 +35,16 @@ class BuildPanel(QWidget):
         self.body = QWidget()
         content = QVBoxLayout(self.body)
         content.setContentsMargins(0, 0, 0, 0)
+        self.picks = []
+        self.names = []
+        self.session = 0
+        edit = QPushButton('本局纠错')
+        edit.clicked.connect(self.correct)
+        header.insertWidget(1, edit)
+        self.summary = QLabel('本局 · 尚未记录')
+        self.summary.setWordWrap(True)
+        self.summary.setFixedWidth(330)
+        content.addWidget(self.summary)
         self.builds = QLabel()
         self.weapons = QLabel()
         for heading, label in [('核心三件套 · 胜率', self.builds), ('命运之武器 · 首件胜率', self.weapons)]:
@@ -48,8 +62,47 @@ class BuildPanel(QWidget):
         self.builds.setText(builds or '暂无推荐')
         self.weapons.setText(weapons or '暂无推荐')
         self.region = region
-        self.render()
+        self.update_advice()
         self.show()
+
+    def update_advice(self):
+        summary = '本局 · ' + ('、'.join(self.picks) or '尚未记录')
+        self.summary.setText((summary + '\n' + advice(self.picks, self.builds.text())).strip())
+        self.render()
+
+    def correct(self):
+        session = self.session
+        dialog = QDialog(self, Qt.Dialog | Qt.WindowStaysOnTopHint)
+        dialog.setWindowTitle('本局海克斯 · 选择空位可删除')
+        layout = QVBoxLayout(dialog)
+        boxes = []
+        for name in self.picks + [''] * max(1, 4 - len(self.picks)):
+            box = QComboBox()
+            box.addItems([''] + self.names)
+            box.setEditable(True)
+            box.setCurrentText(name)
+            box.setPlaceholderText('补录海克斯')
+            boxes.append(box)
+            layout.addWidget(box)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        layout.addWidget(buttons)
+        buttons.rejected.connect(dialog.reject)
+        error = QLabel()
+        layout.addWidget(error)
+
+        def save():
+            values = [box.currentText().strip() for box in boxes if box.currentText().strip()]
+            if any(value not in self.names for value in values):
+                error.setText('请从列表中选择有效名称')
+                return
+            if session == self.session:
+                self.picks = list(dict.fromkeys(values))
+                self.update_advice()
+            dialog.accept()
+
+        buttons.accepted.connect(save)
+        dialog.exec()
+        dialog.deleteLater()
 
     def fold(self):
         self.folded = not self.folded

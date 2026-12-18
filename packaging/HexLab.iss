@@ -3,13 +3,13 @@
 [Setup]
 AppId=HexLab.Desktop
 AppName=HexLab
-AppVersion=0.2.0
+AppVersion=0.2.1
 DefaultDirName={localappdata}\Programs\HexLab
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\dist
-OutputBaseFilename=HexLab-0.2.0-win64-Setup
+OutputBaseFilename=HexLab-0.2.1-win64-Setup
 SetupIconFile=HexLab.ico
 UninstallDisplayIcon={app}\HexLab.ico
 Compression=lzma2/fast
