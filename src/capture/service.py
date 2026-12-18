@@ -1,13 +1,38 @@
-import ctypes
+﻿import ctypes
 import numpy as np
 
 
 class ScreenshotService:
     @staticmethod
     def capture(region=None):
+        if region and region.get('hwnd'):
+            hwnd = region['hwnd']
+            if hwnd != ctypes.windll.user32.GetForegroundWindow():
+                return capture_background(hwnd, region)
+            region = {k: region[k] for k in ('left','top','width','height')}
         import mss
         with mss.mss() as screen:
             return np.array(screen.grab(region or screen.monitors[1]))[:,:,:3].copy()
+
+
+def capture_background(hwnd, region):
+    from PIL import ImageGrab
+    import cv2
+    image = ImageGrab.grab(window=hwnd)
+    width, height = region['width'], region['height']
+    if image.size != (width, height):
+        bounds = wt.RECT()
+        if not ctypes.windll.user32.GetWindowRect(wt.HWND(hwnd), ctypes.byref(bounds)):
+            raise ctypes.WinError()
+        x = region['left'] - bounds.left
+        y = region['top'] - bounds.top
+        if x < 0 or y < 0 or x + width > image.width or y + height > image.height:
+            raise RuntimeError('窗口尺寸变化，等待重新捕获')
+        image = image.crop((x, y, x + width, y + height))
+    frame = cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2BGR)
+    if frame[::16, ::16].max() < 10:
+        raise RuntimeError('后台窗口未提供画面，请恢复游戏窗口')
+    return frame
 
 
 class Hotkey:
@@ -47,7 +72,7 @@ def client_rect():
         rect,origin=wt.RECT(),wt.POINT()
         if u.GetClientRect(hwnd,ctypes.byref(rect)) and u.ClientToScreen(hwnd,ctypes.byref(origin)):
             if rect.right>=640 and rect.bottom>=360:
-                return dict(left=origin.x,top=origin.y,width=rect.right,height=rect.bottom)
+                return dict(hwnd=handle,left=origin.x,top=origin.y,width=rect.right,height=rect.bottom)
     return None
 
 

@@ -4,7 +4,7 @@ from urllib.request import urlopen
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from PySide6.QtCore import QThread
-from src.adapters.aramhex import SOURCE
+from src.adapters.aramhex import SOURCE, BUILD_FILES
 
 BASE='https://cdn.jsdelivr.net/gh/czgreat/aramhex-data@'
 FILES=('heroes.json','augments.json','hero_augments.json')
@@ -35,7 +35,8 @@ def download(local,install,folder,read=fetch):
     info=f"{meta['patch']} · #{meta['seq']} · {meta['snapshot_at']}"
     if not install:
         return '发现新数据：'+info
-    for name in FILES:
+    extra = BUILD_FILES if all(f in meta['files'] for f in BUILD_FILES) else ()
+    for name in FILES + extra:
         spec=meta['files'][name]
         url=BASE+f"data-v{meta['seq']}/{meta['path']}/{name}"
         data=read(url,16*1024*1024)

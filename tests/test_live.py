@@ -39,9 +39,9 @@ def test_match(monkeypatch):
 
 
 @pytest.mark.skipif(not os.getenv('RUN_OCR'),reason='本机模型')
-def test_live():
-    paths=sorted(Path('..').glob('海斗*.png'))
-    if len(paths)!=8:
+def test_live(monkeypatch):
+    paths=[Path('..') / f'海斗{i}.png' for i in ('',2,3,4,5,6,7,8)]
+    if not all(p.exists() for p in paths):
         pytest.skip('需要截图')
     app=window.QApplication.instance() or window.QApplication([])
     db=initialize(':memory:');install_snapshot(db)
@@ -57,7 +57,9 @@ def test_live():
     mixed=frames[-1].copy();width=mixed.shape[1]
     mixed[:,width*2//5:width*3//5]=frames[-2][:,width*2//5:width*3//5]
     expected=['珠光手镯 循环往复 鲨鱼诱饵 急急小子','咏叹奏鸣 会心治疗 祖母的辣椒油','闪光弹 升级：弯刀 山脉龙魂','台风 刃下生风 魔法转物理','台风 重量级打击手 灵巧','面包和黄油 杀戮时间到了 基石法师','穿针引线 星界躯体 急急小子','无休回复 易损 魔鬼之舞','无休回复 星界躯体 魔鬼之舞']
-    gate=Gate()
+    gate=w.gate
+    monkeypatch.setattr(w, 'locate', lambda: {'width': 1280, 'height': 720})
+    monkeypatch.setattr(window.ScreenshotService, 'capture', lambda region: f)
     for f,names in zip(frames+[mixed],expected):
         t=perf_counter();item=scene(f,False,False)
         assert not gate.accept(item) and gate.accept(scene(f,False,False))
@@ -90,4 +92,35 @@ def test_overlay_scene_exit(monkeypatch):
     hud.expand(rows)
     w.poll_scene()
     assert hud.isVisible()
+    w.close()
+
+
+def test_short_loading(monkeypatch):
+    app = window.QApplication.instance() or window.QApplication([])
+    db = initialize(':memory:')
+    install_snapshot(db)
+    w = window.Window(db)
+    title = np.zeros((111, 990, 3), np.uint8)
+    frames = iter([('loading', title), ('loading', title)])
+    calls = []
+    monkeypatch.setattr(w, 'locate', lambda: dict(width=1280, height=720))
+    monkeypatch.setattr(window, 'foreground_phase', lambda: 'game')
+    monkeypatch.setattr(window.ScreenshotService, 'capture', lambda region: None)
+    monkeypatch.setattr(window, 'scene', lambda *args, **kwargs: next(frames))
+    monkeypatch.setattr(window, 'perf_counter', lambda: 10)
+    monkeypatch.setattr(w, 'start', lambda **kwargs: calls.append(kwargs))
+    w.poll_scene()
+    assert len(calls) == 1 and calls[0]['frame'] is title
+    w.auto_frame = True
+    w.choose_loading(([], None))
+    assert w.loading_retry_at == 10.25
+    w.worker.task = 'warm'
+    w.open_image.setEnabled(False)
+    w.poll_scene()
+    assert len(calls) == 1 and w.pending_title[1] is title
+    w.unlock()
+    monkeypatch.setattr(window, 'perf_counter', lambda: 10.3)
+    w.poll_scene()
+    assert len(calls) == 2 and calls[1]['loading'] and calls[1]['frame'] is title
+    assert w.pending_title is None
     w.close()

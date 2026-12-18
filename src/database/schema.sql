@@ -36,3 +36,7 @@ CREATE TABLE IF NOT EXISTS sightings(
 CREATE TABLE IF NOT EXISTS card_text(
  entry INTEGER PRIMARY KEY REFERENCES learned_names ON DELETE CASCADE,
  rarity TEXT, tags TEXT, effect TEXT, quality REAL NOT NULL);
+
+CREATE TABLE IF NOT EXISTS equipment_builds(
+ version_id INTEGER REFERENCES data_versions(id) ON DELETE CASCADE, champion_id TEXT,
+ builds TEXT, weapons TEXT, PRIMARY KEY(version_id,champion_id));

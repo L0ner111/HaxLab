@@ -1,9 +1,11 @@
-﻿from PySide6.QtCore import Qt,QTimer,QRectF
+﻿from PySide6.QtCore import Signal,Qt,QTimer,QRectF
 from PySide6.QtGui import QGuiApplication,QPainter,QColor,QFont
 from PySide6.QtWidgets import QWidget
 
 
 class Overlay(QWidget):
+    manual_changed = Signal(bool)
+
     def __init__(self,settings):
         super().__init__(None,Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint |
                          Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus)
@@ -15,6 +17,8 @@ class Overlay(QWidget):
         self.timer.timeout.connect(self.collapse)
         self.ranking=False
         self.live_cards=False
+        self.confirmation = None
+        self.manual = False
         self.rows=[]
         self.hero='等待识别'
         self.suspended=False
@@ -24,45 +28,46 @@ class Overlay(QWidget):
         self.timer.stop()
         self.ranking=False
         self.live_cards=False
+        self.confirmation = None
+        self.manual = False
         self.rows=[]
         self.render_state()
 
     def show_ranking(self,rows,demo,automatic):
         self.demo=demo
         self.timer.stop()
-        if not automatic:
-            self.timer.start(self.seconds*1000)
+        self.manual = not automatic
         self.live_cards=False
         self.ranking=True
+        self.confirmation = None
         self.rows=rows
         self.render_state()
 
     def expand(self,rows,live=False):
         self.live_cards=live
         self.ranking=False
+        self.confirmation = None
         self.rows=rows
-        self.timer.start(self.seconds*1000)
+        self.timer.stop()
+        self.manual = not live
+        self.render_state()
+
+    def show_confirmation(self, message):
+        self.collapse()
+        self.confirmation = message
+        self.timer.start(5000)
         self.render_state()
 
     def render_state(self):
-        if self.suspended or not self.enabled or not self.rows:
+        self.manual_changed.emit(self.manual)
+        if self.suspended or not self.enabled or not (self.rows or self.confirmation):
             self.hide()
             return
-        area=QGuiApplication.primaryScreen().availableGeometry()
-        if self.region:
-            from PySide6.QtCore import QRect
-            r=self.region
-            for screen in QGuiApplication.screens():
-                geo=screen.geometry()
-                k=screen.devicePixelRatio()
-                x=geo.x()+round((r['left']-geo.x())/k)
-                y=geo.y()+round((r['top']-geo.y())/k)
-                box=QRect(x,y,round(r['width']/k),round(r['height']/k))
-                if geo.contains(box.center()):
-                    area=box.intersected(screen.availableGeometry())
-                    break
+        area = display_area(self.region)
         n=len(self.rows)
         width,height=n*186+20,120
+        if self.confirmation:
+            width,height=380,52
         if self.ranking:
             width,height=286,90+len(self.rows)*50
         self.factor=min(self.scale/100,(area.width()-16)/width,(area.height()-16)/height)
@@ -91,6 +96,9 @@ class Overlay(QWidget):
             p.setFont(font)
             p.setPen(QColor(color))
             p.drawText(QRectF(x,y,width,height),Qt.AlignCenter,p.fontMetrics().elidedText(value,Qt.ElideRight,int(width)))
+        if self.confirmation:
+            text(12,0,w-24,h,self.confirmation,16,'#94e5d4',True)
+            return
         if self.ranking:
             text(12,7,w-24,26,'英雄 · 胜率排行',15,'#94e5d4',True)
             text(12,31,w-24,22,'模拟数据' if self.demo else '当前数据快照 / 英雄总体胜率',11,'#b7c7df')
@@ -120,3 +128,20 @@ class Overlay(QWidget):
             text(x,58,186,28,score,18,color,True)
             text(x,85,186,22,info,12,'#b7c7df')
         p.end()
+
+
+def display_area(region):
+    area=QGuiApplication.primaryScreen().availableGeometry()
+    if region:
+        from PySide6.QtCore import QRect
+        r=region
+        for screen in QGuiApplication.screens():
+            geo=screen.geometry()
+            k=screen.devicePixelRatio()
+            x=geo.x()+round((r['left']-geo.x())/k)
+            y=geo.y()+round((r['top']-geo.y())/k)
+            box=QRect(x,y,round(r['width']/k),round(r['height']/k))
+            if geo.contains(box.center()):
+                area=box.intersected(screen.availableGeometry())
+                break
+    return area

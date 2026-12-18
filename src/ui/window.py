@@ -1,4 +1,4 @@
-from src.ui.frame import DesktopFrame
+﻿from src.ui.frame import DesktopFrame
 from src.ui.themes import ThemePage
 from src.ui.console import Combo,Switch,Rankings,icon,glyph,text,panel,line,metrics
 from src.capture.service import client_rect,foreground_phase,game_window
@@ -8,9 +8,10 @@ from src.adapters.update import UpdateJob,current
 from src.adapters.aramhex import install_snapshot
 from src.recognition.scenes import Gate,scene,pool_names
 from src.ui.overlay import Overlay
+from src.ui.builds import BuildPanel
 from src.ui.tray import install_tray
 from PySide6.QtWidgets import QListWidget,QStackedWidget,QScrollArea,QApplication
-from src.recognition.loading import recognize_loading
+from src.recognition.loading import recognize_loading, recognize_title
 from src.recognition.ocr import clean
 from PySide6.QtWidgets import QDialog, QGridLayout, QMessageBox
 from src.database.library import fingerprint,collect,lookup,token
@@ -74,6 +75,7 @@ class Worker(QThread):
                 details(self.engine.model,frame,hits,[(0,(y-.36)/.07)],compact=True)
                 self.enriched.emit(hits,digest,source)
                 return
+            automatic = self.frame is not None
             if self.frame is not None:
                 frame,self.frame=self.frame,None
             elif self.path:
@@ -89,7 +91,11 @@ class Worker(QThread):
                 self.pool_done.emit(pool_names(frame))
                 return
             if self.loading:
-                self.loading_done.emit(recognize_loading(self.engine,frame,self.directory,self.player))
+                if automatic:
+                    result = recognize_title(self.engine, frame, self.directory)
+                else:
+                    result = recognize_loading(self.engine, frame, self.directory, self.player)
+                self.loading_done.emit(result)
                 return
             item=None if self.path or self.layout else scene(frame,False,False)
             layout=self.layout or (item[1] if item else None)
@@ -169,7 +175,8 @@ class Card(QFrame):
         n,p,b = row['game_count'],row['win_rate'],row['baseline']
         self.score.setText(f'{p:.2%}')
         self.option=(aid,p,n)
-        self.stats.setText(f'原始胜率     {p:.2%}\n统计场次     {n:,}\n英雄基准     {b:.2%}')
+        self.gain = f'{(p-b)*100:+.2f} 个百分点'
+        self.stats.setText(f'胜率 {p:.2%}  ·  {self.gain}\n统计场次     {n:,}\n英雄基准     {b:.2%}')
         self.reason.setText(('小样本，波动大 · ' if n<3000 else '')+'仅统计相关性')
 
 
@@ -206,7 +213,7 @@ class Window(DesktopFrame):
         quit_button=QPushButton('  退出程序');quit_button.clicked.connect(self.exit_app)
         for button,name in ((self.to_tray,'tray'),(quit_button,'exit')):
             button.symbol=name;button.setObjectName('quiet');button.setIcon(icon(name));side.addWidget(button)
-        side.addSpacing(8);side.addWidget(text('   © HexLab  ·  v0.1.2',12))
+        side.addSpacing(8);side.addWidget(text('   © HexLab  ·  v0.2.0',12))
         content=QVBoxLayout();content.setSpacing(0);shell.addLayout(content,1)
         pages=QStackedWidget();content.addWidget(pages,1)
         self.nav.currentRowChanged.connect(pages.setCurrentIndex)
@@ -244,6 +251,8 @@ class Window(DesktopFrame):
         system.addWidget(self.banner)
         system=panel(data_page,'数据更新','data')
         self.locked=None
+        self.pending_title = None
+        self.loading_retry_at = 0
         self.game_seen=False
         self.absent_since=None
         self.gate=Gate()
@@ -282,7 +291,15 @@ class Window(DesktopFrame):
         footer.addWidget(self.status,1);footer.addWidget(text('仅供离线分析',12))
         self.pin=Switch('启用悬浮窗')
         self.pin.setChecked(self.settings.value('overlayOn',True,type=bool))
-        actions.addWidget(self.pin);actions.addStretch()
+        switches = line(floating)
+        switches.addWidget(self.pin)
+        self.build_switch = Switch('常驻出装')
+        self.build_switch.setChecked(self.settings.value('build/enabled', True, type=bool))
+        self.build_panel = BuildPanel(self.settings)
+        self.build_switch.toggled.connect(self.sync_builds)
+        switches.addWidget(self.build_switch)
+        switches.addStretch()
+        actions.addStretch()
         preview=QPushButton('预览悬浮窗')
         self.preview_button=preview
         preview.setIcon(icon('eye'))
@@ -291,7 +308,7 @@ class Window(DesktopFrame):
         floating.addWidget(label('始终置顶   ·   鼠标穿透   ·   不获取焦点   ·   跟随客户端或主屏'))
         self.controls={}
         for key,title,low,high,default in [('scale','窗口缩放 %',75,150,100),('opacity','背景不透明度 %',45,100,88),
-            ('seconds','自动收起（秒）',2,60,10),('horizontal','水平位置 %   左 → 右',0,100,50),('vertical','垂直位置 %   上 → 下',0,100,2)]:
+            ('horizontal','水平位置 %   左 → 右',0,100,50),('vertical','垂直位置 %   上 → 下',0,100,2)]:
             spin=QSpinBox()
             spin.setRange(low,high)
             spin.setValue(self.settings.value('hud/'+key,default,type=int))
@@ -301,8 +318,10 @@ class Window(DesktopFrame):
             spin.valueChanged.connect(self.configure)
         self.pin.toggled.connect(self.configure)
         sample=QPushButton('预览展开效果')
+        self.sample = sample
         sample.clicked.connect(self.preview)
         floating.addWidget(sample)
+        self.overlay.manual_changed.connect(self.update_preview_buttons)
         hud_page.addStretch()
         sample.setObjectName('primary')
         help_button = QPushButton('指标说明')
@@ -321,7 +340,7 @@ class Window(DesktopFrame):
         self.update_button.clicked.connect(lambda:self.check_data(True))
         system.addWidget(self.check_button)
         system.addWidget(self.update_button)
-        self.follow=Switch('跟随 LOL 客户端（关闭时截取主屏）')
+        self.follow=Switch('跟随 LOL 窗口（支持后台，关闭时截取主屏）')
         self.follow.setChecked(self.settings.value('followClient',True,type=bool))
         self.follow.toggled.connect(lambda v:self.settings.setValue('followClient',v))
         self.update_button.setObjectName('primary')
@@ -358,11 +377,11 @@ class Window(DesktopFrame):
         left.addStretch()
         layout.setStretch(layout.count()-1,1)
         self.watch=Switch('自动检测画面')
-        self.watch.setToolTip('局内每 160 毫秒检测一次，选人时降低频率，仅在内存判断场景，不保存图片；隐藏到托盘后继续。')
+        self.watch.setToolTip('局内每 100 毫秒检测一次，选人时降低频率，仅在内存判断场景，不保存图片；隐藏到托盘后继续。')
         tools.addWidget(self.watch)
         self.watch.toggled.connect(lambda on:detect.setText('自动检测中' if on else '检测已停止'))
         tools=line(shortcuts)
-        self.clock=QTimer(self,interval=160)
+        self.clock=QTimer(self,interval=100)
         self.clock.timeout.connect(self.poll_scene)
         self.watch.toggled.connect(self.monitor)
         self.scan_pool=QPushButton('识别候选英雄胜率')
@@ -391,6 +410,8 @@ class Window(DesktopFrame):
         self.versions.currentIndexChanged.connect(self.load)
         self.search.textChanged.connect(self.filter)
         self.hero.currentIndexChanged.connect(self.stages)
+        self.hero.activated.connect(self.lock_manual)
+        self.search.returnPressed.connect(self.lock_manual)
         self.stage.currentIndexChanged.connect(self.refresh)
         self.reload()
         if desktop:
@@ -409,6 +430,7 @@ class Window(DesktopFrame):
         self.location.setText('客户端：{width} × {height}  ·  ({left}, {top})'.format(**region) if region else ('等待客户端恢复' if self.follow.isChecked() else '主屏模式'))
         if self.overlay.region!=region:
             self.overlay.region=region
+            self.build_panel.place(region)
             self.overlay.render_state()
         return region
 
@@ -503,7 +525,21 @@ class Window(DesktopFrame):
         self.hero.blockSignals(False)
         self.stages()
 
+    def sync_builds(self):
+        if self.desktop:
+            self.settings.setValue('build/enabled', self.build_switch.isChecked())
+        if not (self.desktop and self.overlay.enabled and self.build_switch.isChecked() and self.locked):
+            self.build_panel.hide()
+            return
+        row = self.db.execute('SELECT builds, weapons FROM equipment_builds WHERE version_id=? AND champion_id=?',
+                              (self.version, self.locked)).fetchone()
+        if row and self.hero.currentData() == self.locked:
+            self.build_panel.present(self.hero.currentText(), *row, self.overlay.region)
+        else:
+            self.build_panel.hide()
+
     def stages(self):
+        self.sync_builds()
         self.overlay.hero=('模拟 · ' if self.demo else '')+(self.hero.currentText() or '等待识别英雄')
         self.overlay.collapse()
         self.stage.clear()
@@ -538,6 +574,10 @@ class Window(DesktopFrame):
                 self.error(e)
 
     def error(self,e):
+        if self.worker.layout and self.auto_frame:
+            self.gate = Gate()
+            self.worker.live = LiveCards()
+            self.overlay.collapse()
         self.status.setText('操作失败，保留原结果：'+str(e)[:140])
 
     def pick(self):
@@ -552,13 +592,22 @@ class Window(DesktopFrame):
             if self.desktop:
                 self.settings.setValue('hud/'+key,control.value())
         hud.enabled=self.desktop and self.pin.isChecked()
+        self.sync_builds()
         if self.desktop:
             self.settings.setValue('overlayOn',hud.enabled)
-        if hud.rows and not hud.ranking:
-            hud.timer.start(hud.seconds*1000)
+        if not hud.enabled:
+            hud.collapse()
         hud.render_state()
 
+    def update_preview_buttons(self, manual):
+        self.preview_button.setText('关闭预览' if manual else '预览悬浮窗')
+        self.sample.setText('关闭预览' if manual else '预览展开效果')
+
     def preview(self):
+        if self.overlay.manual:
+            self.overlay.collapse()
+            self.gate = Gate()
+            return
         self.pin.setChecked(True)
         self.overlay.expand([('示例一','45.20%','预览',False),('示例二','样本不足','预览',False),('示例三','52.30%','预览',True)])
 
@@ -571,7 +620,7 @@ class Window(DesktopFrame):
             info='无匹配统计' if self.hero.currentData() else '请先选英雄'
             if c.option:
                 _,_,n=c.option
-                info=f'{n:,} 场'+(' · 小样本' if n<3000 else '')
+                info=c.gain+(' · 小样本' if n<3000 else f' · {n:,}场')
             elif score!='—':
                 info=self.stage.currentText()
             rows.append((name,score,info,bool(best and c.choice.currentData()==best)))
@@ -607,7 +656,7 @@ class Window(DesktopFrame):
         if game_window() or foreground_phase()=='game':
             self.game_seen=True
             self.absent_since=None
-        elif self.game_seen or foreground_phase()=='lobby':
+        elif self.game_seen:
             now=perf_counter()
             if self.absent_since is None:
                 self.absent_since=now
@@ -617,7 +666,10 @@ class Window(DesktopFrame):
             self.absent_since=None
 
     def release_hero(self):
+        self.build_panel.hide()
         self.locked=None
+        self.pending_title = None
+        self.loading_retry_at = 0
         self.absent_since=None
         self.game_seen=False
         self.release.hide()
@@ -628,6 +680,29 @@ class Window(DesktopFrame):
         self.worker.live=LiveCards()
         self.status.setText('英雄已解锁，等待下一局或手动选择')
 
+    def lock_manual(self):
+        selected = self.hero.currentData()
+        if selected is not None and not self.locked:
+            self.search.clear()
+            self.hero.setCurrentIndex(self.hero.findData(selected))
+            self.lock_hero(selected, '手动已锁定 · ')
+
+    def lock_hero(self, selected, prefix):
+        self.locked = selected
+        self.sync_builds()
+        self.pending_title = None
+        self.loading_retry_at = 0
+        self.hero.setEnabled(False)
+        self.search.setEnabled(False)
+        self.release.show()
+        self.check_match()
+        message = prefix + self.hero.currentText()
+        self.status.setText(message)
+        if self.overlay.enabled:
+            self.overlay.show_confirmation(message)
+        elif self.tray:
+            self.tray.showMessage('HexLab', message)
+
     def choose_loading(self,result):
         if self.locked:
             self.status.setText('本局英雄已锁定，如需更改请先解锁')
@@ -636,8 +711,8 @@ class Window(DesktopFrame):
             self.show()
         ids,selected = result
         if self.auto_frame and not selected:
-            self.hero.setCurrentIndex(-1)
-            self.status.setText('无法确认本人英雄，请手动选择')
+            self.loading_retry_at = perf_counter() + .25
+            self.status.setText('未确认本人英雄，等待下一帧重试，也可手动锁定')
             return
         if not ids:
             self.status.setText('未识别到英雄，仍保留原选择，请核对。')
@@ -659,16 +734,13 @@ class Window(DesktopFrame):
         self.search.clear()
         self.hero.setCurrentIndex(self.hero.findData(selected))
         if not self.worker.path and self.hero.currentIndex()>=0:
-            self.locked=selected
-            self.hero.setEnabled(False)
-            self.search.setEnabled(False)
-            self.release.show()
-            self.check_match()
-            self.status.setText('本局已锁定 · '+self.hero.currentText())
+            self.lock_hero(selected, '已识别并锁定 · ')
             return
         self.status.setText('加载图 → '+self.hero.currentText()+' · 请核对后识别海克斯')
 
     def monitor(self,on):
+        self.pending_title = None
+        self.loading_retry_at = 0
         self.gate=Gate()
         if on:
             if self.worker.engine.model is None and self.open_image.isEnabled() and not self.worker.isRunning():
@@ -678,7 +750,7 @@ class Window(DesktopFrame):
         else:
             self.clock.stop()
             self.detail_timer.start()
-            if self.overlay.ranking or self.overlay.live_cards:
+            if not self.overlay.manual and (self.overlay.ranking or self.overlay.live_cards):
                 self.overlay.collapse()
             self.status.setText('自动检测已停止')
         if self.tray:
@@ -706,23 +778,54 @@ class Window(DesktopFrame):
             self.status.setText(str(exc))
 
     def poll_scene(self):
-        if not self.open_image.isEnabled() or self.worker.isRunning() or QApplication.activeModalWidget():
+        busy = self.worker.isRunning() or not self.open_image.isEnabled()
+        if QApplication.activeModalWidget() or (busy and self.locked):
             return
+        if busy and not (self.worker.task or self.auto_frame):
+            return
+        now = perf_counter()
+        if self.pending_title and not busy and now >= self.loading_retry_at:
+            captured, title = self.pending_title
+            self.pending_title = None
+            if now - captured < 5 and not self.locked:
+                self.start(loading=True, frame=title)
+                return
         try:
             region=self.locate()
             if self.follow.isChecked() and not region:
                 self.gate=Gate()
-                self.overlay.collapse()
+                if not self.overlay.manual:
+                    self.overlay.collapse()
                 return
             frame=ScreenshotService.capture(region)
             phase=foreground_phase()
-            allow_pool=phase=='lobby' or (phase=='other' and not self.follow.isChecked())
-            interval=650 if phase=='lobby' else 160
+            if region and region.get('hwnd') and phase == 'other':
+                phase = 'game' if region['hwnd'] == game_window() else 'lobby'
+            allow_pool = phase == 'lobby' or (phase == 'other' and (not region or not game_window()))
+            interval=250 if allow_pool else 100
             if self.clock.interval()!=interval:
                 self.clock.setInterval(interval)
             item=scene(frame,allow_pool=allow_pool,allow_loading=not self.locked)
+            if self.overlay.manual:
+                if not item or busy:
+                    return
+                self.overlay.collapse()
+                self.gate = Gate()
+            if item and item[0] == 'loading':
+                if self.overlay.ranking:
+                    self.overlay.collapse()
+                self.gate = Gate()
+                if busy or now < self.loading_retry_at:
+                    self.pending_title = (now, item[1])
+                    return
+                self.start(loading=True, frame=item[1])
+                return
+            if item and item[0] == 'pool':
+                self.pending_title = None
+            if busy:
+                return
             if item and item[0]=='pool':
-                if self.locked and not game_window():
+                if self.locked and self.game_seen and not game_window():
                     self.release_hero()
                 # The detector already has all IDs. Avoid a second recognition pass
                 # and never deliver a delayed worker result after entering the game.
@@ -737,17 +840,28 @@ class Window(DesktopFrame):
             if self.overlay.ranking:
                 self.overlay.collapse()
                 self.gate=Gate()
+            previous = self.gate.last
             accepted=self.gate.accept(item)
+            if self.gate.pending and self.gate.pending[0] == 'cards':
+                self.clock.setInterval(50)
+            if previous and previous[0] == 'cards' and not self.gate.last:
+                self.worker.live = LiveCards()
+                self.retried = False
             # Ignore one missing frame during rerolls, but dismiss on scene exit.
-            if self.overlay.live_cards and (self.gate.misses>=2 or (item and item[0]!='cards')):
+            if item and item[0] == 'cards':
+                self.cards_seen_at = perf_counter()
+            if self.overlay.live_cards and self.gate.misses >= 2 and perf_counter() - getattr(self, 'cards_seen_at', 0) >= 1.5:
                 self.overlay.collapse()
             if accepted:
-                self.start(loading=item[0]=='loading',frame=frame,layout=item[1] if item[0]=='cards' else None)
+                if item[0] == 'cards' and self.overlay.live_cards and previous and not self.gate.same(previous, item):
+                    self.overlay.expand([('刷新中…', '—', '', False)] * len(item[1][0]), live=True)
+                self.start(frame=frame,layout=item[1])
             elif not item and self.gate.misses>=4 and self.worker.pending and self.auto.isChecked():
                 self.background('detail')
         except Exception as exc:
-            self.watch.setChecked(False)
-            self.error(exc)
+            self.gate = Gate()
+            self.clock.setInterval(1000)
+            self.status.setText(f'自动检测异常，1 秒后重试 · {str(exc)[:120]}')
 
     def pick_pool(self):
         path,_=QFileDialog.getOpenFileName(self,'识别选人截图','','图片 (*.png *.jpg *.jpeg *.bmp)')
@@ -811,8 +925,9 @@ class Window(DesktopFrame):
         for widget in self.busy:
             widget.setEnabled(False)
         self.restore_after_capture = not self.auto_frame and not path and self.isVisible() and not self.isMinimized()
-        self.overlay.suspended=True
-        self.overlay.collapse()
+        if not self.auto_frame:
+            self.overlay.suspended=True
+            self.overlay.collapse()
         if not path and not self.auto_frame:
             if self.restore_after_capture:
                 self.hide()
@@ -834,6 +949,26 @@ class Window(DesktopFrame):
             widget.setEnabled(True)
 
     def show_hits(self,hits,elapsed):
+        # The player may have collapsed or rerolled the cards during OCR.
+        if self.auto_frame and self.worker.changed is not None:
+            current = None
+            try:
+                region = self.locate()
+                if region or not self.follow.isChecked():
+                    frame = ScreenshotService.capture(region)
+                    current = scene(frame, allow_pool=False, allow_loading=False)
+            except Exception as exc:
+                self.error(exc)
+            if not current or not self.gate.same(current, self.gate.last):
+                self.worker.detail_input = None
+                self.gate = Gate()
+                if current:
+                    self.gate.pending = current
+                    self.clock.setInterval(50)
+                else:
+                    self.worker.live = LiveCards()
+                self.retried = False
+                return
         if self.worker.catalog is not self.catalog:
             self.worker.detail_input=None
             return
@@ -933,6 +1068,7 @@ class Window(DesktopFrame):
         self.clock.stop()
         self.detail_timer.stop()
         self.hotkey.release()
+        self.build_panel.close()
         self.overlay.close()
         if self.tray:
             self.tray.hide()

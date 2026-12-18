@@ -27,6 +27,19 @@ def identify(lines, directory, player=''):
     return list(dict.fromkeys(cid for _,_,cid in candidates)),auto
 
 
+def recognize_title(engine, title, directory):
+    if engine.model is None:
+        from prepare_ocr import model
+        engine.model = model
+    result = next(iter(engine.model.predict(title)))
+    name = clean(''.join(t for t,p in zip(result['rec_texts'],result['rec_scores']) if p>=.83))
+    matches = [cid for cid,terms in directory.items() if any(
+        term and (term==name or (len(term)>=2 and term in name)) for term in terms)]
+    if len(matches)==1:
+        return matches,matches[0]
+    return [], None
+
+
 def recognize_loading(engine,frame,directory,player):
     if engine.model is None:
         from prepare_ocr import model
@@ -34,12 +47,9 @@ def recognize_loading(engine,frame,directory,player):
     if not player:
         title = highlighted_title(frame)
         if title is not None:
-            result = next(iter(engine.model.predict(title)))
-            name = clean(''.join(t for t,p in zip(result['rec_texts'],result['rec_scores']) if p>=.83))
-            matches = [cid for cid,terms in directory.items() if any(
-                term and (term==name or (len(term)>=2 and term in name)) for term in terms)]
-            if len(matches)==1:
-                return matches,matches[0]
+            ids, selected = recognize_title(engine, title, directory)
+            if selected:
+                return ids, selected
     h,w = frame.shape[:2]
     result = next(iter(engine.model.predict(frame,text_det_limit_side_len=2304,text_det_limit_type='max')))
     lines = [((l+r)/(2*w),(t+b)/(2*h),text,p) for (l,t,r,b),text,p in

@@ -1,4 +1,4 @@
-﻿import cv2
+import cv2
 import numpy as np
 from src.recognition.bench import candidates
 from src.recognition.loading import highlighted_title
@@ -20,14 +20,22 @@ def scene(frame,allow_pool=True,allow_loading=True):
                 mask=cv2.inRange(band,(130,160,160),(255,255,255))
                 if np.count_nonzero(mask[:,40:76])<15 or np.mean(band)>115:
                     break
+                # A glowing vertical border continues above and below the title.
+                strip = small[y-19:y+19,x-18:x+18]
+                bright = cv2.inRange(strip,(130,160,160),(255,255,255))
+                if np.count_nonzero(bright[:6] & bright[-6:]) > 30:
+                    break
                 titles.append(mask)
             else:
                 # Blue button below the options, separate from title text.
-                if any(np.mean(small[k:k+16,446:514,0].astype(float)-small[k:k+16,446:514,2])>55 for k in (420,435)):
+                blue_button = any(np.mean(small[k:k+16,446:514,0].astype(float)-small[k:k+16,446:514,2])>55 for k in (420,435))
+                # A tooltip can cover the blue button while rerolls remain visible.
+                rerolls = [small[373:388,x-14:x+14].mean((0,1)) for x in xs]
+                if blue_button or sum(r > g > b and r-b > 35 for b,g,r in rerolls) >= 2:
                     return 'cards',(xs,tuple(titles))
     title=highlighted_title(frame) if allow_loading else None
     if title is not None:
-        return 'loading',cv2.resize(title,(200,20))
+        return 'loading',title
     return None
 
 
@@ -72,4 +80,9 @@ def pool_names(frame):
 
 
 def same_title(a,b):
-    return cv2.absdiff(a,b).mean()<5
+    # Look for a changed character even in a mostly empty title band.
+    diff = cv2.absdiff(a, b)
+    if cv2.countNonZero(diff) >= 32:
+        return False
+    columns = np.count_nonzero(diff, axis=0)
+    return np.convolve(columns, np.ones(12), 'valid').max() < 14

@@ -5,7 +5,7 @@ from src.recommendation.score import rate
 
 def test_schema():
     db = connect(':memory:')
-    assert len(db.execute("select name from sqlite_master where type='table'").fetchall()) == 10
+    assert len(db.execute("select name from sqlite_master where type='table'").fetchall()) == 11
     assert db.execute('pragma foreign_keys').fetchone()[0]
 
 
