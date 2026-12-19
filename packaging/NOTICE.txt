@@ -1,4 +1,4 @@
-﻿HexLab · 海克斯实验室 0.1.2  /  Windows x64
+﻿HexLab · 海克斯实验室 0.2.5  /  Windows x64
 仅供非商业交流。统计快照（选取常规模式文件，未改动原始数据）：czgreat / AramHex Data 16.24
 https://github.com/czgreat/aramhex-data   CC BY-NC 4.0
 https://creativecommons.org/licenses/by-nc/4.0/
@@ -8,3 +8,5 @@ https://github.com/PaddlePaddle/PaddleOCR
 Python、Qt for Python 等组件的许可证见 runtime 及各依赖目录。
 启动时会检查统计数据更新，可在数据与系统中关闭。自动画面检测在本机处理，可在控制中心关闭。
 升级前请先从托盘退出。交互卸载可勾选「同时删除个人数据及软件设置」，清除当前用户各版本共用的名称库、统计、主题、设置和启动日志，不删除背景原图。默认及静默卸载保留个人数据库、设置及日志。
+
+自动检测时会通过本机 127.0.0.1:2999 确认本人英雄，不保存玩家信息。

@@ -3,13 +3,17 @@
 [Setup]
 AppId=HexLab.Desktop
 AppName=HexLab
-AppVersion=0.2.4
+AppVersion=0.2.5
 DefaultDirName={localappdata}\Programs\HexLab
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\dist
-OutputBaseFilename=HexLab-0.2.4-win64-Setup
+#ifdef Patch
+OutputBaseFilename=HexLab-0.2.5-from-0.2.4-Update
+#else
+OutputBaseFilename=HexLab-0.2.5-win64-Setup
+#endif
 SetupIconFile=HexLab.ico
 UninstallDisplayIcon={app}\HexLab.ico
 Compression=lzma2/fast
@@ -19,15 +23,17 @@ DisableProgramGroupPage=yes
 DisableDirPage=no
 InfoBeforeFile=NOTICE.txt
 [Files]
+#ifndef Patch
 Source: "{#Base}\*.dll"; DestDir: "{app}\runtime"
 Source: "{#Base}\python*.exe"; DestDir: "{app}\runtime"
 Source: "{#Base}\LICENSE.txt"; DestDir: "{app}\runtime"
 Source: "{#Base}\DLLs\*"; DestDir: "{app}\runtime\DLLs"
 Source: "{#Base}\Lib\*"; DestDir: "{app}\runtime\Lib"; Excludes: "site-packages,__pycache__,*.pyc"; Flags: recursesubdirs
-Source: "..\.venv\Lib\site-packages\*"; DestDir: "{app}\runtime\Lib\site-packages"; Excludes: "__pycache__,*.pyc,*.whl,*.lib,*.pdb,direct_url.json,\PyInstaller,\_pyinstaller_hooks_contrib,\pytest,\_pytest"; Flags: recursesubdirs
+Source: "..\.venv\Lib\site-packages\*"; DestDir: "{app}\runtime\Lib\site-packages"; Excludes: "__pycache__,*.pyc,*.whl,*.lib,*.pdb,*.pyi,direct_url.json,tests,\PySide6\translations,\PySide6\typesystems,\PyInstaller,\_pyinstaller_hooks_contrib,\pytest,\_pytest"; Flags: recursesubdirs
 Source: "..\.venv\Lib\site-packages\PySide6\msvcp140*.dll"; DestDir: "{app}\runtime"
 Source: "{#Models}\PP-OCRv5_mobile_det\inference.*"; DestDir: "{app}\models\PP-OCRv5_mobile_det"
 Source: "{#Models}\PP-OCRv5_mobile_rec\inference.*"; DestDir: "{app}\models\PP-OCRv5_mobile_rec"
+#endif
 Source: "..\src\*.py"; DestDir: "{app}\src"; Flags: recursesubdirs
 Source: "..\src\database\schema.sql"; DestDir: "{app}\src\database"
 Source: "..\assets\bench.npz"; DestDir: "{app}\assets"
@@ -85,6 +91,15 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
+#ifdef Patch
+  if not FileExists(ExpandConstant('{app}\runtime\Lib\site-packages\windows_capture\__init__.py')) or
+     not FileExists(ExpandConstant('{app}\runtime\pythonw.exe')) or
+     not FileExists(ExpandConstant('{app}\models\PP-OCRv5_mobile_rec\inference.json')) or
+     not FileExists(ExpandConstant('{app}\models\PP-OCRv5_mobile_det\inference.json')) then begin
+    Result := 'Select the existing HexLab 0.2.4 folder or use the full installer.';
+    exit;
+  end;
+#endif
   if not Ready() then Result := '请从系统托盘退出 HexLab 后重试。' else Result := '';
 end;
 

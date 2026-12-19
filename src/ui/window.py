@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+from src.recognition.local_game import lookup_local
 from src.capture.stream import GameStream
 from collections import deque
 from src.ui.frame import DesktopFrame
@@ -215,7 +217,7 @@ class Window(DesktopFrame):
         quit_button=QPushButton('  退出程序');quit_button.clicked.connect(self.exit_app)
         for button,name in ((self.to_tray,'tray'),(quit_button,'exit')):
             button.symbol=name;button.setObjectName('quiet');button.setIcon(icon(name));side.addWidget(button)
-        side.addSpacing(8);side.addWidget(text('   © HexLab  ·  v0.2.4',12))
+        side.addSpacing(8);side.addWidget(text('   © HexLab  ·  v0.2.5',12))
         content=QVBoxLayout();content.setSpacing(0);shell.addLayout(content,1)
         pages=QStackedWidget();content.addWidget(pages,1)
         self.nav.currentRowChanged.connect(pages.setCurrentIndex)
@@ -253,6 +255,10 @@ class Window(DesktopFrame):
         system.addWidget(self.banner)
         system=panel(data_page,'数据更新','data')
         self.locked=None
+        self.local_pool = ThreadPoolExecutor(max_workers=1)
+        self.lookup_job = None
+        self.lookup_at = 0
+        self.manual_override = None
         self.stream = GameStream()
         self.titles = deque(maxlen=2)
         self.match_hwnd = None
@@ -374,6 +380,12 @@ class Window(DesktopFrame):
         self.update_button.setObjectName('primary')
         system=panel(data_page,'窗口与说明','hud')
         system.addWidget(self.follow)
+        self.wgc = Switch('增强后台截图（部分系统会显示黄色边框）')
+        self.wgc.setChecked(self.settings.value('useWgc', False, type=bool))
+        self.wgc.toggled.connect(self.toggle_stream)
+        system.addWidget(self.wgc)
+        self.local_status = label('等待本机对局')
+        system.addWidget(self.local_status)
         self.location=label('')
         system.addWidget(self.location)
         self.locator=QTimer(self,interval=850)
@@ -433,6 +445,7 @@ class Window(DesktopFrame):
         self.detail_timer=QTimer(self,singleShot=True,interval=1200)
         self.detail_timer.timeout.connect(self.idle_details)
         self.locator.timeout.connect(self.check_match)
+        self.locator.timeout.connect(self.poll_local)
         self.worker.failed.connect(self.error)
         self.worker.finished.connect(self.unlock)
         self.versions.currentIndexChanged.connect(self.load)
@@ -682,6 +695,41 @@ class Window(DesktopFrame):
         if path:
             self.start(path,True)
 
+    def toggle_stream(self, on):
+        self.settings.setValue('useWgc', on)
+        if not on:
+            self.stream.close()
+
+    def poll_local(self):
+        if not self.watch.isChecked() or self.demo or self.locked:
+            return
+        hwnd = game_window()
+        if not hwnd or hwnd != self.manual_override:
+            self.manual_override = None
+        if not hwnd or self.manual_override:
+            self.lookup_job = None
+            self.local_status.setText('等待本机对局' if not hwnd else '已解锁，等待手动选择')
+            return
+        if self.lookup_job:
+            target, job = self.lookup_job
+            if not job.done():
+                return
+            self.lookup_job = None
+            name = job.result() if target == hwnd else None
+            matches = [cid for cid, terms in self.directory.items() if name and clean(name) and clean(name) in terms]
+            if len(matches) == 1 and not self.search.text().strip():
+                cid = matches[0]
+                index = self.hero.findData(cid)
+                if index >= 0:
+                    self.hero.setCurrentIndex(index)
+                    self.lock_hero(cid, '本机对局已确认 · ')
+                    return
+            self.local_status.setText('等待本机对局数据，自动重试' if not name else '未匹配本机英雄，继续截图识别')
+        now = perf_counter()
+        if now >= self.lookup_at:
+            self.lookup_at = now + 2
+            self.lookup_job = hwnd, self.local_pool.submit(lookup_local)
+
     def check_match(self):
         if not self.locked:
             return
@@ -698,6 +746,7 @@ class Window(DesktopFrame):
             self.absent_since=None
 
     def release_hero(self):
+        self.manual_override = game_window()
         self.build_panel.reset_route()
         self.build_panel.hide()
         self.locked=None
@@ -720,6 +769,8 @@ class Window(DesktopFrame):
             self.lock_hero(selected, '手动已锁定 · ')
 
     def lock_hero(self, selected, prefix):
+        self.lookup_job = None
+        self.local_status.setText(prefix + self.hero.currentText())
         self.locked = selected
         self.sync_builds()
         self.clear_titles()
@@ -772,6 +823,7 @@ class Window(DesktopFrame):
         self.status.setText('加载图 → '+self.hero.currentText()+' · 请核对后识别海克斯')
 
     def monitor(self,on):
+        self.lookup_job = None
         self.clear_titles()
         self.gate=Gate()
         if on:
@@ -868,7 +920,9 @@ class Window(DesktopFrame):
             interval = 250 if phase == 'lobby' else 100
             if self.clock.interval() != interval:
                 self.clock.setInterval(interval)
-            frame = self.stream.read(region) if game else None
+            if self.manual_override and game == self.manual_override and not self.locked:
+                return
+            frame = self.stream.read(region) if game and self.wgc.isChecked() else None
             if frame is None:
                 frame = ScreenshotService.capture(region)
             item = scene(frame, allow_pool=phase == 'lobby', allow_loading=phase == 'game' and not self.locked,
@@ -1135,6 +1189,7 @@ class Window(DesktopFrame):
             event.ignore()
             QTimer.singleShot(350,self.close)
             return
+        self.local_pool.shutdown(wait=False, cancel_futures=True)
         self.stream.close()
         self.clock.stop()
         self.detail_timer.stop()

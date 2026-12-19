@@ -81,6 +81,7 @@ def test_overlay_scene_exit(monkeypatch):
     hud.enabled=True
     hud.collapse()
     assert hud.isHidden()
+    monkeypatch.setattr(window, 'game_window', lambda: None)
     monkeypatch.setattr(w,'locate',lambda:dict(width=1280,height=720))
     monkeypatch.setattr(window,'foreground_phase',lambda:'game')
     monkeypatch.setattr(window.ScreenshotService,'capture',lambda region:None)
@@ -105,6 +106,7 @@ def test_short_loading(monkeypatch):
     title = np.zeros((111, 990, 3), np.uint8)
     frames = iter([('loading', title), ('loading', title)])
     calls = []
+    monkeypatch.setattr(window, 'game_window', lambda: None)
     monkeypatch.setattr(w, 'locate', lambda: dict(width=1280, height=720))
     monkeypatch.setattr(window, 'foreground_phase', lambda: 'game')
     monkeypatch.setattr(window.ScreenshotService, 'capture', lambda region: None)
@@ -169,4 +171,28 @@ def test_minimized_loading_retry_and_new_window(monkeypatch):
     monkeypatch.setattr(window, 'game_window', lambda: 43)
     w.poll_scene()
     assert calls == ['new'] and w.pending_title is None
+    w.close()
+
+
+def test_local_without_frames(monkeypatch):
+    from concurrent.futures import Future
+    from src.recognition.local_game import own_champion
+    app = window.QApplication.instance() or window.QApplication([])
+    db = initialize(':memory:')
+    install_snapshot(db)
+    w = window.Window(db)
+    name, cid, _ = w.heroes[0]
+    data = dict(activePlayer=dict(riotId='me#1'), allPlayers=[dict(riotId='x',championName='other'),dict(riotId='me#1',championName=name)])
+    assert own_champion(data) == name
+    assert not own_champion(dict(activePlayer={},allPlayers=data['allPlayers']))
+    monkeypatch.setattr(w.watch,'isChecked',lambda:True)
+    monkeypatch.setattr(window,'game_window',lambda:42)
+    result = Future()
+    result.set_result(w.directory[cid][1])
+    w.lookup_job = (42, result)
+    w.poll_local()
+    assert w.locked == cid
+    w.release_hero()
+    w.poll_local()
+    assert not w.locked and not w.lookup_job
     w.close()

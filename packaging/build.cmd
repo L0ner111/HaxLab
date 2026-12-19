@@ -6,5 +6,5 @@ set "HEXLAB_BASE=%HEXLAB_BASE:~1%"
 set "HEXLAB_MODELS=%USERPROFILE%\.paddlex\official_models"
 if not defined ISCC set "ISCC=%CD%\.tools\inno\ISCC.exe"
 if not exist "%ISCC%" set "ISCC=%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
-"%ISCC%" /Qp packaging\HexLab.iss
+"%ISCC%" /Qp %1 packaging\HexLab.iss
 exit /b %errorlevel%
