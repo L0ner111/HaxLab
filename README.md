@@ -1,4 +1,4 @@
-﻿# HexLab · 海克斯实验室 0.2.3
+﻿# HexLab · 海克斯实验室 0.2.4
 
 面向 Windows 10/11 x64 的非官方海克斯大乱斗分析工具，使用 Python、PySide6、PaddleOCR、OpenCV 与 SQLite。
 

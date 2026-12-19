@@ -1,3 +1,5 @@
+from src.capture.stream import GameStream
+from collections import deque
 from src.ui.frame import DesktopFrame
 from src.ui.themes import ThemePage
 from src.ui.console import Combo,Switch,Rankings,icon,glyph,text,panel,line,metrics
@@ -213,7 +215,7 @@ class Window(DesktopFrame):
         quit_button=QPushButton('  退出程序');quit_button.clicked.connect(self.exit_app)
         for button,name in ((self.to_tray,'tray'),(quit_button,'exit')):
             button.symbol=name;button.setObjectName('quiet');button.setIcon(icon(name));side.addWidget(button)
-        side.addSpacing(8);side.addWidget(text('   © HexLab  ·  v0.2.3',12))
+        side.addSpacing(8);side.addWidget(text('   © HexLab  ·  v0.2.4',12))
         content=QVBoxLayout();content.setSpacing(0);shell.addLayout(content,1)
         pages=QStackedWidget();content.addWidget(pages,1)
         self.nav.currentRowChanged.connect(pages.setCurrentIndex)
@@ -251,6 +253,10 @@ class Window(DesktopFrame):
         system.addWidget(self.banner)
         system=panel(data_page,'数据更新','data')
         self.locked=None
+        self.stream = GameStream()
+        self.titles = deque(maxlen=2)
+        self.match_hwnd = None
+        self.ocr_hwnd = None
         self.pending_title = None
         self.loading_retry_at = 0
         self.game_seen=False
@@ -695,8 +701,7 @@ class Window(DesktopFrame):
         self.build_panel.reset_route()
         self.build_panel.hide()
         self.locked=None
-        self.pending_title = None
-        self.loading_retry_at = 0
+        self.clear_titles()
         self.absent_since=None
         self.game_seen=False
         self.release.hide()
@@ -717,8 +722,7 @@ class Window(DesktopFrame):
     def lock_hero(self, selected, prefix):
         self.locked = selected
         self.sync_builds()
-        self.pending_title = None
-        self.loading_retry_at = 0
+        self.clear_titles()
         self.hero.setEnabled(False)
         self.search.setEnabled(False)
         self.release.show()
@@ -731,6 +735,8 @@ class Window(DesktopFrame):
             self.tray.showMessage('HexLab', message)
 
     def choose_loading(self,result):
+        if self.ocr_hwnd and self.ocr_hwnd != game_window():
+            return
         if self.locked:
             self.status.setText('本局英雄已锁定，如需更改请先解锁')
             return
@@ -766,8 +772,7 @@ class Window(DesktopFrame):
         self.status.setText('加载图 → '+self.hero.currentText()+' · 请核对后识别海克斯')
 
     def monitor(self,on):
-        self.pending_title = None
-        self.loading_retry_at = 0
+        self.clear_titles()
         self.gate=Gate()
         if on:
             if self.worker.engine.model is None and self.open_image.isEnabled() and not self.worker.isRunning():
@@ -775,6 +780,7 @@ class Window(DesktopFrame):
             self.clock.start()
             self.status.setText('正在检测目标区域 · 隐藏至托盘后继续，可在托盘停止 · 请仅测试离线画面')
         else:
+            self.stream.close()
             self.clock.stop()
             self.detail_timer.start()
             if not self.overlay.manual and (self.overlay.ranking or self.overlay.live_cards):
@@ -805,6 +811,22 @@ class Window(DesktopFrame):
             self.status.setText(str(exc))
 
 
+    def clear_titles(self):
+        self.titles.clear()
+        self.pending_title = None
+        self.loading_retry_at = 0
+
+    def retry_title(self, now, busy):
+        if busy or self.locked or now < self.loading_retry_at:
+            return False
+        while self.pending_title is not None:
+            captured, title = self.pending_title
+            self.pending_title = self.titles.pop() if self.titles else None
+            if now - captured < 30:
+                self.start(loading=True, frame=title)
+                return True
+        return False
+
     def poll_scene(self):
         busy = self.worker.isRunning() or not self.open_image.isEnabled()
         if QApplication.activeModalWidget() or (busy and self.locked):
@@ -814,33 +836,41 @@ class Window(DesktopFrame):
         now = perf_counter()
         try:
             region = self.locate()
-            if region and region.get('hwnd'):
-                phase = 'game' if region['hwnd'] == game_window() else 'lobby'
+            game = game_window() if self.follow.isChecked() else None
+            if game != self.match_hwnd:
+                self.stream.close()
+                self.match_hwnd = game
+                self.gate = Gate()
+                self.clear_titles()
+            if game:
+                phase = 'game'
+                if not region or region.get('hwnd') != game:
+                    self.retry_title(now, busy)
+                    return
+            elif region and region.get('hwnd'):
+                phase = 'lobby'
             elif not region and self.follow.isChecked():
                 phase = 'other'
             else:
                 phase = foreground_phase()
 
             if phase != 'game':
-                self.pending_title = None
-                self.loading_retry_at = 0
+                self.clear_titles()
             if phase == 'other':
                 self.gate = Gate()
                 if not self.overlay.manual and (self.overlay.ranking or self.overlay.live_cards):
                     self.overlay.collapse()
                 return
 
-            if self.pending_title and not busy and now >= self.loading_retry_at:
-                captured, title = self.pending_title
-                self.pending_title = None
-                if now - captured < 5 and not self.locked:
-                    self.start(loading=True, frame=title)
-                    return
+            if self.retry_title(now, busy):
+                return
 
             interval = 250 if phase == 'lobby' else 100
             if self.clock.interval() != interval:
                 self.clock.setInterval(interval)
-            frame = ScreenshotService.capture(region)
+            frame = self.stream.read(region) if game else None
+            if frame is None:
+                frame = ScreenshotService.capture(region)
             item = scene(frame, allow_pool=phase == 'lobby', allow_loading=phase == 'game' and not self.locked,
                          pool_only=phase == 'lobby')
             if self.overlay.manual:
@@ -853,12 +883,14 @@ class Window(DesktopFrame):
                     self.overlay.collapse()
                 self.gate = Gate()
                 if busy or now < self.loading_retry_at:
+                    if self.pending_title is not None:
+                        self.titles.append(self.pending_title)
                     self.pending_title = (now, item[1])
                     return
                 self.start(loading=True, frame=item[1])
                 return
             if item and item[0] == 'pool':
-                self.pending_title = None
+                self.clear_titles()
             if busy:
                 return
             if item and item[0]=='pool':
@@ -936,6 +968,7 @@ class Window(DesktopFrame):
     def start(self,path=None,loading=False,frame=None,ranking=False,layout=None):
         if self.worker.isRunning() or not self.open_image.isEnabled():
             return
+        self.ocr_hwnd = self.match_hwnd if loading and frame is not None else None
         self.worker.layout=layout
         self.worker.follow=self.follow.isChecked()
         self.worker.frame=frame
@@ -1102,6 +1135,7 @@ class Window(DesktopFrame):
             event.ignore()
             QTimer.singleShot(350,self.close)
             return
+        self.stream.close()
         self.clock.stop()
         self.detail_timer.stop()
         self.hotkey.release()

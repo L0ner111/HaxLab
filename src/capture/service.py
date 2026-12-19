@@ -59,6 +59,9 @@ def client_rect():
     u=ctypes.windll.user32
     u.FindWindowW.restype=wt.HWND
     u.GetForegroundWindow.restype=wt.HWND
+    game = game_window()
+    if game:
+        return window_region(game)
     foreground=u.GetForegroundWindow()
     for title in (None,'League of Legends (TM) Client','League of Legends','英雄联盟'):
         if title is None and foreground_phase()=='other':
@@ -66,14 +69,21 @@ def client_rect():
         handle=foreground if title is None else u.FindWindowW(None,title)
         if not handle:
             continue
-        hwnd=wt.HWND(handle)
-        if not u.IsWindowVisible(hwnd) or u.IsIconic(hwnd):
-            continue
-        rect,origin=wt.RECT(),wt.POINT()
-        if u.GetClientRect(hwnd,ctypes.byref(rect)) and u.ClientToScreen(hwnd,ctypes.byref(origin)):
-            if rect.right>=640 and rect.bottom>=360:
-                return dict(hwnd=handle,left=origin.x,top=origin.y,width=rect.right,height=rect.bottom)
+        region = window_region(handle)
+        if region:
+            return region
     return None
+
+
+def window_region(handle):
+    u = ctypes.windll.user32
+    hwnd = wt.HWND(handle)
+    if not u.IsWindowVisible(hwnd) or u.IsIconic(hwnd):
+        return None
+    rect, origin = wt.RECT(), wt.POINT()
+    if u.GetClientRect(hwnd, ctypes.byref(rect)) and u.ClientToScreen(hwnd, ctypes.byref(origin)):
+        if rect.right >= 640 and rect.bottom >= 360:
+            return dict(hwnd=handle, left=origin.x, top=origin.y, width=rect.right, height=rect.bottom)
 
 
 def foreground_phase():

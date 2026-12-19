@@ -11,3 +11,5 @@ rapidfuzz>=3,<4
 pypinyin>=0.53
 pytest>=8,<10
 pyinstaller>=6.11,<7
+
+windows-capture==2.0.1; sys_platform == 'win32'

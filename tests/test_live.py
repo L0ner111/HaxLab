@@ -150,3 +150,23 @@ def test_idle_and_lobby_skip_game_ocr(monkeypatch):
     assert len(captures) == 3 and not calls
     assert w.status.text() == status
     w.close()
+
+
+def test_minimized_loading_retry_and_new_window(monkeypatch):
+    app = window.QApplication.instance() or window.QApplication([])
+    w = window.Window(initialize(':memory:'))
+    monkeypatch.setattr(w.follow, 'isChecked', lambda: True)
+    monkeypatch.setattr(window, 'game_window', lambda: 42)
+    monkeypatch.setattr(w, 'locate', lambda: None)
+    monkeypatch.setattr(window, 'perf_counter', lambda: 20)
+    calls = []
+    monkeypatch.setattr(w, 'start', lambda **kw: calls.append(kw['frame']))
+    w.match_hwnd = 42
+    w.pending_title = (10, 'new')
+    w.titles.append((9, 'old'))
+    w.poll_scene()
+    assert calls == ['new'] and w.pending_title == (9, 'old')
+    monkeypatch.setattr(window, 'game_window', lambda: 43)
+    w.poll_scene()
+    assert calls == ['new'] and w.pending_title is None
+    w.close()
