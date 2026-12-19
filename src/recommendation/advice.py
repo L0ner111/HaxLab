@@ -1,55 +1,81 @@
-﻿from collections import defaultdict
+from dataclasses import dataclass
 
-RULES = [
-    ('生命', '歌利亚巨人 星界躯体 重量级打击手 狂徒豪气 钢化你心', '心之钢 巨型九头蛇 狂徒铠甲 裂隙制造者', '叠加生命值'),
-    ('特效', '灵巧 双刀流 虚幻武器 踢踏舞 战争交响乐 台风 点亮他们！ 缩小射线', '鬼索的狂暴之刃 纳什之牙 破败王者之刃 巨型九头蛇', '利用攻击特效'),
-    ('暴击', '珠光护手 关键暴击 灵魂虹吸 暴击律动 易损', '无尽之刃 收集者 凡性的提醒 幻影之舞', '提高暴击率'),
-    ('法强', '尤里卡 巫师式思考 物理转魔法 神射法师 沃格勒特的巫师帽', '灭世者的死亡之帽 影焰 纳什之牙 裂隙制造者', '提升法强'),
-    ('攻击力', '大力 魔法转物理', '无尽之刃 巨型九头蛇 收集者 破败王者之刃', '提高攻击力'),
-    ('灼烧', '炼狱导管 易损 火上浇油', '兰德里的折磨 黯炎火炬', '补充持续伤害'),
-    ('续航', '急救用具 死亡之环 活力焕发 黎明使者的坚决', '振奋盔甲', '强化自身治疗'),
-    ('护盾', '巨像的勇气 强力护盾', '振奋盔甲', '提高护盾收益'),
-    ('法力', '超强大脑 溢流', '大天使之杖 卢登的伙伴 魔宗', '增加法力值'),
-    ('主动装备', '尖端发明家', '中娅沙漏 海克斯科技火箭腰带 幽梦之灵', '利用装备急速'),
+
+@dataclass(frozen=True)
+class Route:
+    name: str
+    items: str
+    reason: str
+    augments: str
+
+
+CRIT = Route('暴击收割', '收集者 无尽之刃 多米尼克领主的致意', '优先提升暴击伤害，集中火力收尾。', '升级：无尽之刃 升级：收集者 灵魂虹吸 暴击律动 关键暴击')
+CARRY = Route('攻速暴击', '育恩塔尔荒野箭 无尽之刃 幻影之舞', '有安全输出空间时，靠连续普攻打满暴击。', '暴击律动 战争交响乐 灵巧 踢踏舞 灵魂虹吸')
+RANGE = Route('远程点杀', '收集者 疾射火炮 无尽之刃', '利用火炮射程打出强化一击后拉开。', '万用瞄准镜 更万用的瞄准镜 灵魂虹吸 升级：无尽之刃')
+HIT = Route('攻速特效', '破败王者之刃 鬼索的狂暴之刃 界弓', '频繁触发攻击特效，持续处理高血量前排。', '双刀流 灵巧 踢踏舞 战争交响乐 点亮他们！')
+BURST = Route('法强爆发', '影焰 风暴狂涌 灭世者的死亡之帽', '集中技能伤害，优先击杀低魔抗目标。', '珠光护手 巫师式思考 升级：风暴狂涌 穿针引线 大法师')
+POKE = Route('远程消耗', '卢登的回声 视界专注 灭世者的死亡之帽', '拉开距离，反复用远程技能压低血线。', '老练狙神 魔法飞弹 尤里卡 急速之追求 巫师式思考')
+BURN = Route('持续灼烧', '黯炎火炬 兰德里的折磨 放血者的诅咒', '用多段技能维持灼烧，消耗敌方前排。', '炼狱导管 易损 火上浇油 侵蚀 魔法飞弹 尤里卡 巫师式思考 急速之追求')
+AP_FIGHT = Route('法坦缠斗', '兰德里的折磨 裂隙制造者 振奋盔甲', '贴身持续输出，兼顾生命值和回复。', '歌利亚巨人 狂徒豪气 炼狱导管 活力焕发 黎明使者的坚决 侵蚀 尤里卡 魔法飞弹 巫师式思考')
+LICH = Route('巫妖爆发', '巫妖之祸 影焰 灭世者的死亡之帽', '技能之间穿插普攻，打出咒刃爆发。', '升级：耀光 虚幻武器 巫师式思考 珠光护手 神射法师')
+AP_HIT = Route('法强特效', '纳什之牙 黄昏与黎明 灭世者的死亡之帽', '普攻衔接技能，同时利用攻速和法强。', '神射法师 灵巧 虚幻武器 战争交响乐 巫师式思考')
+TANK = Route('生命坦克', '心之钢 无终恨意 狂徒铠甲', '主动接团叠加生命值，脱战后回复。', '钢化你心 狂徒豪气 歌利亚巨人 重量级打击手 坦克引擎 山脉龙魂 黎明使者的坚决 活力焕发')
+RESIST = Route('双抗前排', '日炎圣盾 自然之力 千变者贾修', '面对混合伤害时堆叠双抗，贴身吸收火力。', '升级：献祭 山脉龙魂 坚不可破 黎明使者的坚决 歌利亚巨人')
+GUARD = Route('团队保护', '钢铁烈阳之匣 骑士之誓 救赎', '绑定核心队友，敌方集火时开启群盾。', '尖端发明家 巨像的勇气 急救用具 山脉龙魂 黎明使者的坚决')
+HEAL = Route('治疗护盾', '月石再生器 耳语头环 流水法杖', '强化治疗与护盾，协助法系队友连续施法。', '急救用具 风语者的祝福 会心治疗 全心为你 强力护盾')
+BUFF = Route('普攻辅助', '炽热香炉 月石再生器 救赎', '围绕普攻队友提供攻速增益和群体回复。', '风语者的祝福 全心为你 尖端发明家 急救用具 会心治疗')
+FIGHT = Route('持续作战', '破败王者之刃 黑色切割者 死亡之舞', '持续普攻击穿前排，用死亡之舞缓冲爆发。', '灵巧 升级：死亡之舞 战争交响乐 侵蚀 渴血')
+HEAVY = Route('重装特效', '破败王者之刃 巨型九头蛇 斯特拉克的挑战护手', '贴身普攻触发特效，用额外生命值强化巨九和护盾。', '重量级打击手 歌利亚巨人 狂徒豪气 灵巧 大力')
+BRUISER = Route('半肉战士', '焚天 黑色切割者 斯特拉克的挑战护手', '进场后持续削甲，靠回复和护盾撑到下一轮技能。', '升级：焚天 大力 歌利亚巨人 渴血 黎明使者的坚决')
+HASTE = Route('技能循环', '朔极之矛 黑色切割者 死亡之舞', '缩短基础技能冷却，反复进场削甲。', '急速之追求 面包和黄油 升级：死亡之舞 面包和果酱 秘术冲拳')
+ASSASSIN = Route('穿甲爆发', '狂妄 电震涡流剑 赛瑞尔达的怨恨', '绕开前排，集中一轮技能切入后排。', '穿针引线 珠光护手 大力 巨人杀手 玻璃大炮')
+ULT = Route('大招收割', '狂妄 公理圆弧 夜之锋刃', '利用法术护盾进场，参与击杀加快大招周转。', '终极刷新 最终形态 终极不可阻挡 穿针引线 大力')
+SPELL = Route('咒刃战士', '三相之力 焚天 死亡之舞', '短冷却技能衔接普攻，反复触发咒刃。', '升级：耀光 升级：焚天 升级：死亡之舞 秘术冲拳 大力')
+BARREL = Route('暴击火桶', '夺萃之镰 收集者 无尽之刃', '用连桶覆盖后排，强化单次暴击伤害。', '升级：无尽之刃 升级：收集者 关键暴击 大力 穿针引线')
+MANA = Route('法力成长', '时光之杖 大天使之杖 灭世者的死亡之帽', '叠加法力与法强，延长持续施法时间。', '超强大脑 溢流 尤里卡 巫师式思考')
+
+# The first route is the default. Heroes with the same play patterns share presets.
+GROUPS = [
+    ('萨科', (BURN, ASSASSIN, CRIT)),
+    ('佛耶戈', (CRIT, FIGHT, HEAVY)),
+    ('普朗克', (BARREL, SPELL, HASTE)),
+    ('崔斯特', (LICH, POKE, HIT)),
+    ('希瓦娜', (AP_FIGHT, BURST, HEAVY)),
+    ('永恩 亚索', (CARRY, FIGHT, HEAVY)),
+    ('凯尔 卡莎 克格莫 韦鲁斯', (AP_HIT, HIT, BURST)),
+    ('艾希 图奇 金克丝 霞 千珏 崔丝塔娜 泽丽 芸阿娜 卡莉丝塔 薇恩 阿克尚', (CARRY, HIT, CRIT)),
+    ('易 卑尔维斯 泰达米尔', (HIT, CRIT, FIGHT)),
+    ('凯特琳 烬 德莱文 厄斐琉斯 希维尔 奎因', (CRIT, RANGE, CARRY)),
+    ('厄运小姐 格雷福斯 卢锡安 库奇 斯莫德 莎弥拉 尼菈', (CRIT, ASSASSIN, HASTE)),
+    ('赛娜', (RANGE, CRIT, HEAL)),
+    ('伊泽瑞尔', (SPELL, HASTE, LICH)),
+    ('泽拉斯 拉克丝 吉格斯 维克兹 辛德拉 梅尔 阿狸 薇古丝 佐伊 维克托 奥莉安娜 彗 维迦', (POKE, BURST, BURN)),
+    ('布兰德 婕拉 黑默丁格 卡尔萨斯 玛尔扎哈 莫甘娜 塔莉垭 奥瑞利安索尔', (BURN, POKE, BURST)),
+    ('提莫 阿兹尔', (BURN, AP_HIT, BURST)),
+    ('安妮 丽桑卓 妮蔻 费德提克 阿萝拉', (BURST, BURN, AP_FIGHT)),
+    ('卡萨丁 瑞兹 卡西奥佩娅 基兰 艾尼维亚', (MANA, BURST, AP_FIGHT)),
+    ('菲兹 艾克 阿卡丽 伊莉丝 伊芙琳 乐芙兰 塞拉斯 古拉加斯', (LICH, BURST, AP_FIGHT)),
+    ('奈德丽 巴德', (POKE, LICH, AP_HIT)),
+    ('凯南 卡特琳娜 洛克', (BURST, AP_HIT, AP_FIGHT)),
+    ('格温 黛安娜 沃利贝尔 乌迪尔', (AP_HIT, AP_FIGHT, TANK)),
+    ('斯维因 茂凯 莉莉娅 辛吉德', (AP_FIGHT, BURN, TANK)),
+    ('兰博 弗拉基米尔 莫德凯撒', (AP_FIGHT, BURST, TANK)),
+    ('悠米 娜美 索拉卡 璐璐 娑娜 迦娜 米利欧 艾翁 烈娜塔·戈拉斯克', (HEAL, BUFF, GUARD)),
+    ('萨勒芬妮 卡尔玛', (HEAL, POKE, BURN)),
+    ('布隆 塔里克 蕾欧娜 芮尔 诺提勒斯 锤石 阿利斯塔 洛 布里茨', (GUARD, TANK, RESIST)),
+    ('墨菲特 努努和威朗普 加里奥 科加斯 扎克 瑟庄妮 阿木木', (TANK, BURST, AP_FIGHT)),
+    ('拉莫斯 塔姆 奥恩 斯卡纳 蒙多医生 奎桑提 慎 赛恩 波比', (TANK, RESIST, GUARD)),
+    ('俄洛伊 约里克 厄加特 克烈 纳尔 瑟提 雷克塞', (BRUISER, TANK, HEAVY)),
+    ('内瑟斯 菲奥娜 卡蜜尔 特朗德尔', (SPELL, BRUISER, FIGHT)),
+    ('贾克斯 赵信 沃里克', (SPELL, AP_HIT, HEAVY)),
+    ('艾瑞莉娅 贝蕾亚 奥拉夫', (FIGHT, HEAVY, BRUISER)),
+    ('派克 劫 泰隆 奇亚娜 卡兹克 纳亚菲利 魔腾', (ASSASSIN, ULT, HASTE)),
+    ('雷恩加尔 盖伦', (CRIT, ASSASSIN, BRUISER)),
+    ('杰斯 潘森 李青 蔚 孙悟空 嘉文四世 凯隐 锐雯', (ASSASSIN, BRUISER, HASTE)),
+    ('安蓓萨 亚恒 赫卡里姆 雷克顿 德莱厄斯 亚托克斯', (BRUISER, HASTE, ASSASSIN)),
 ]
+ROUTES = {hero: routes for names, routes in GROUPS for hero in names.split()}
 
 
-def advice(picks, builds):
-    reasons = defaultdict(dict)
-    styles = []
-    unknown = []
-    for name in picks:
-        if name.startswith('升级：'):
-            target = name[3:]
-            item = {'中娅': '中娅沙漏', '献祭': '日炎圣盾'}.get(target, target)
-            reasons[item][name] = '对应升级'
-            continue
-        if name == '命运之武器':
-            styles.append('命运之武器·见首件统计')
-            continue
-        matched = False
-        for style, names, items, benefit in RULES:
-            if name not in names.split():
-                continue
-            matched = True
-            if style not in styles:
-                styles.append(style)
-            for item in items.split():
-                reasons[item][name] = benefit
-        if not matched:
-            unknown.append(name)
-    if not picks:
-        return ''
-
-    def priority(item):
-        links = reasons[item]
-        return ('对应升级' in links.values(), len(links), builds.count(item))
-
-    lines = ['推荐流派 · ' + (' + '.join(styles) or ('装备升级' if reasons else '参考常规出装'))]
-    for item in sorted(reasons, key=priority, reverse=True)[:3]:
-        links = reasons[item]
-        lines.append(item + ' · ' + '、'.join(dict.fromkeys(links.values())))
-        lines.append('  ' + ' + '.join(links))
-    if unknown:
-        lines.append('暂无适配规则 · ' + '、'.join(unknown))
-    return '\n'.join(lines)
+def routes_for(hero):
+    return ROUTES.get(hero.replace(' ', ''), ())

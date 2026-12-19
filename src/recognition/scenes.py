@@ -4,10 +4,12 @@ from src.recognition.bench import candidates
 from src.recognition.loading import highlighted_title
 
 
-def scene(frame,allow_pool=True,allow_loading=True):
+def scene(frame, allow_pool=True, allow_loading=True, pool_only=False):
     slots,team,player=candidates(frame) if allow_pool else ((),(),-1)
     if len(set(team)-{None})>=2 and (any(slots) or player>=0):
         return 'pool',(slots,team,player)
+    if pool_only:
+        return None
     h,w=frame.shape[:2]
     if abs(w/h-16/9)>.04:
         return None

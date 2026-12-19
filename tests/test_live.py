@@ -126,3 +126,27 @@ def test_short_loading(monkeypatch):
     assert len(calls) == 2 and calls[1]['loading'] and calls[1]['frame'] is title
     assert w.pending_title is None
     w.close()
+
+
+def test_idle_and_lobby_skip_game_ocr(monkeypatch):
+    app = window.QApplication.instance() or window.QApplication([])
+    w = window.Window(initialize(':memory:'))
+    calls = []
+    monkeypatch.setattr(w, 'start', lambda **kwargs: calls.append(kwargs))
+    monkeypatch.setattr(window, 'game_window', lambda: None)
+    monkeypatch.setattr(window, 'foreground_phase', lambda: 'other')
+    monkeypatch.setattr(window, 'perf_counter', lambda: 10)
+    monkeypatch.setattr(w, 'locate', lambda: None)
+    captures = []
+    monkeypatch.setattr(window.ScreenshotService, 'capture', lambda region: captures.append(region))
+    monkeypatch.setattr('src.recognition.scenes.candidates', lambda frame: ((), (), -1))
+    w.pending_title = (9, object())
+    status = w.status.text()
+    w.poll_scene()
+    assert w.pending_title is None and not captures
+    monkeypatch.setattr(w, 'locate', lambda: {'hwnd': 42})
+    for _ in range(3):
+        w.poll_scene()
+    assert len(captures) == 3 and not calls
+    assert w.status.text() == status
+    w.close()

@@ -17,8 +17,7 @@ from PySide6.QtWidgets import QDialog, QGridLayout, QMessageBox
 from src.database.library import fingerprint,collect,lookup,token
 from src.ui.library import Library
 import sqlite3
-import ctypes
-from ctypes.wintypes import MSG, POINT
+from ctypes.wintypes import MSG
 from pathlib import Path
 from time import perf_counter
 import cv2
@@ -26,7 +25,7 @@ import numpy as np
 from pypinyin import lazy_pinyin
 from PySide6.QtCore import Qt, QThread, Signal, QSettings, QTimer
 from PySide6.QtWidgets import (QWidget,QLabel,QPushButton,QVBoxLayout,QHBoxLayout,
-    QFrame,QLineEdit,QFileDialog,QSpinBox)
+    QFrame,QLineEdit,QFileDialog,QSpinBox,QSlider)
 from src.adapters.local import read,install
 from src.capture.service import ScreenshotService,Hotkey
 from src.database.store import compare
@@ -214,7 +213,7 @@ class Window(DesktopFrame):
         quit_button=QPushButton('  退出程序');quit_button.clicked.connect(self.exit_app)
         for button,name in ((self.to_tray,'tray'),(quit_button,'exit')):
             button.symbol=name;button.setObjectName('quiet');button.setIcon(icon(name));side.addWidget(button)
-        side.addSpacing(8);side.addWidget(text('   © HexLab  ·  v0.2.2',12))
+        side.addSpacing(8);side.addWidget(text('   © HexLab  ·  v0.2.3',12))
         content=QVBoxLayout();content.setSpacing(0);shell.addLayout(content,1)
         pages=QStackedWidget();content.addWidget(pages,1)
         self.nav.currentRowChanged.connect(pages.setCurrentIndex)
@@ -298,11 +297,6 @@ class Window(DesktopFrame):
         self.build_switch = Switch('常驻出装')
         self.build_switch.setChecked(self.settings.value('build/enabled', True, type=bool))
         self.build_panel = BuildPanel(self.settings)
-        self.offers = []
-        self.pending_pick = None
-        self.pressed = False
-        self.click_timer = QTimer(self, interval=16)
-        self.click_timer.timeout.connect(self.sample_click)
         self.build_switch.toggled.connect(self.sync_builds)
         switches.addWidget(self.build_switch)
         switches.addStretch()
@@ -313,16 +307,37 @@ class Window(DesktopFrame):
         preview.clicked.connect(self.preview)
         actions.addWidget(preview)
         floating.addWidget(label('始终置顶   ·   鼠标穿透   ·   不获取焦点   ·   跟随客户端或主屏'))
-        self.controls={}
-        for key,title,low,high,default in [('scale','窗口缩放 %',75,150,100),('opacity','背景不透明度 %',45,100,88),
-            ('horizontal','水平位置 %   左 → 右',0,100,50),('vertical','垂直位置 %   上 → 下',0,100,2)]:
-            spin=QSpinBox()
-            spin.setRange(low,high)
-            spin.setValue(self.settings.value('hud/'+key,default,type=int))
-            setting=QHBoxLayout(); setting.addWidget(label(title),1); setting.addWidget(spin)
-            floating.addLayout(setting)
-            self.controls[key]=spin
+        self.controls = {}
+        settings_grid = QGridLayout()
+        settings_grid.setColumnStretch(1, 1)
+        settings_grid.setHorizontalSpacing(16)
+        settings_grid.setVerticalSpacing(12)
+        floating.addLayout(settings_grid)
+        for row, (key, title, low, high, default) in enumerate([
+            ('scale', '窗口缩放', 75, 150, 100),
+            ('opacity', '背景不透明度', 45, 100, 88),
+            ('horizontal', '水平位置  左 → 右', 0, 100, 50),
+            ('vertical', '垂直位置  上 → 下', 0, 100, 2),
+        ]):
+            slider = QSlider(Qt.Horizontal)
+            slider.setAccessibleName(title)
+            slider.setRange(low, high)
+            slider.setPageStep(5)
+            slider.setMinimumHeight(28)
+            spin = QSpinBox()
+            spin.setAccessibleName(title)
+            spin.setRange(low, high)
+            spin.setSuffix(' %')
+            spin.setMinimumWidth(96)
+            spin.setValue(self.settings.value('hud/' + key, default, type=int))
+            slider.setValue(spin.value())
+            slider.valueChanged.connect(spin.setValue)
+            spin.valueChanged.connect(slider.setValue)
             spin.valueChanged.connect(self.configure)
+            settings_grid.addWidget(label(title), row, 0)
+            settings_grid.addWidget(slider, row, 1)
+            settings_grid.addWidget(spin, row, 2)
+            self.controls[key] = spin
         self.pin.toggled.connect(self.configure)
         sample=QPushButton('预览展开效果')
         self.sample = sample
@@ -492,7 +507,6 @@ class Window(DesktopFrame):
         self.banner.setText(f"{warning}    |    {r['sample_scope']}    ·    {r['updated_at']}    |    仅供离线分析")
         self.source_note.setText(self.banner.text())
         self.catalog = {a['augment_id']:(a['name'],a['rarity']) for a in query('augments') if a['is_active']}
-        self.build_panel.names = sorted(name for name, rarity in self.catalog.values())
         self.cards = self.pool[:3]
         self.pool[3].hide()
         for i,c in enumerate(self.pool):
@@ -541,10 +555,14 @@ class Window(DesktopFrame):
             return
         row = self.db.execute('SELECT builds, weapons FROM equipment_builds WHERE version_id=? AND champion_id=?',
                               (self.version, self.locked)).fetchone()
-        if row and self.hero.currentData() == self.locked:
-            self.build_panel.present(self.hero.currentText(), *row, self.overlay.region)
-        else:
+        if self.hero.currentData() != self.locked or self.demo:
             self.build_panel.hide()
+            return
+        stats = self.db.execute(
+            'SELECT augment_id FROM augment_stats WHERE version_id=? AND champion_id=?',
+            (self.version, self.locked))
+        names = {self.catalog[aid][0] for aid, in stats if aid in self.catalog}
+        self.build_panel.present(self.hero.currentText(), *(row or ('', '')), self.overlay.region, names)
 
     def stages(self):
         self.sync_builds()
@@ -674,9 +692,7 @@ class Window(DesktopFrame):
             self.absent_since=None
 
     def release_hero(self):
-        self.cancel_pick()
-        self.build_panel.session += 1
-        self.build_panel.picks.clear()
+        self.build_panel.reset_route()
         self.build_panel.hide()
         self.locked=None
         self.pending_title = None
@@ -759,7 +775,6 @@ class Window(DesktopFrame):
             self.clock.start()
             self.status.setText('正在检测目标区域 · 隐藏至托盘后继续，可在托盘停止 · 请仅测试离线画面')
         else:
-            self.cancel_pick()
             self.clock.stop()
             self.detail_timer.start()
             if not self.overlay.manual and (self.overlay.ranking or self.overlay.live_cards):
@@ -789,63 +804,6 @@ class Window(DesktopFrame):
         except sqlite3.Error as exc:
             self.status.setText(str(exc))
 
-    def cancel_pick(self):
-        self.click_timer.stop()
-        self.pending_pick = None
-        self.offers = []
-
-    def sample_click(self):
-        user = ctypes.windll.user32
-        down = bool(user.GetAsyncKeyState(1) & 0x8000)
-        clicked = down and not self.pressed
-        self.pressed = down
-        if not clicked:
-            return
-        self.pending_pick = None
-        if foreground_phase() != 'game':
-            return
-        point = POINT()
-        if not user.GetCursorPos(ctypes.byref(point)):
-            return
-        region = self.pick_region
-        x = (point.x - region['left']) * 960 / region['width']
-        y = (point.y - region['top']) * 540 / region['height']
-        for center, name in self.offers:
-            if name and abs(x - center) < 74 and 120 <= y <= 346:
-                self.pending_pick = name, perf_counter()
-                break
-
-    def track_pick(self, item, now):
-        if not self.offers:
-            return
-        if foreground_phase() != 'game' or not self.locked:
-            self.cancel_pick()
-            return
-        if item:
-            if not self.gate.same(item, self.offer_scene):
-                self.cancel_pick()
-            elif self.pending_pick and now - self.pending_pick[1] > .45:
-                self.pending_pick = None
-            if self.offers and not self.click_timer.isActive():
-                self.pressed = bool(ctypes.windll.user32.GetAsyncKeyState(1) & 0x8000)
-                self.click_timer.start()
-            self.missing_since = None
-            return
-        self.click_timer.stop()
-        if not self.pending_pick and self.gate.last:
-            return
-        if not self.pending_pick or now - self.pending_pick[1] > 2:
-            self.cancel_pick()
-            return
-        if self.missing_since is None:
-            self.missing_since = now
-        elif now - self.missing_since >= .65:
-            name = self.pending_pick[0]
-            self.cancel_pick()
-            if name not in self.build_panel.picks:
-                self.build_panel.picks.append(name)
-                self.build_panel.update_advice()
-                self.status.setText('本局已记录 · ' + name)
 
     def poll_scene(self):
         busy = self.worker.isRunning() or not self.open_image.isEnabled()
@@ -854,30 +812,37 @@ class Window(DesktopFrame):
         if busy and not (self.worker.task or self.auto_frame):
             return
         now = perf_counter()
-        if self.pending_title and not busy and now >= self.loading_retry_at:
-            captured, title = self.pending_title
-            self.pending_title = None
-            if now - captured < 5 and not self.locked:
-                self.start(loading=True, frame=title)
-                return
         try:
-            region=self.locate()
-            if self.follow.isChecked() and not region:
-                self.cancel_pick()
-                self.gate=Gate()
-                if not self.overlay.manual:
+            region = self.locate()
+            if region and region.get('hwnd'):
+                phase = 'game' if region['hwnd'] == game_window() else 'lobby'
+            elif not region and self.follow.isChecked():
+                phase = 'other'
+            else:
+                phase = foreground_phase()
+
+            if phase != 'game':
+                self.pending_title = None
+                self.loading_retry_at = 0
+            if phase == 'other':
+                self.gate = Gate()
+                if not self.overlay.manual and (self.overlay.ranking or self.overlay.live_cards):
                     self.overlay.collapse()
                 return
-            frame=ScreenshotService.capture(region)
-            phase=foreground_phase()
-            if region and region.get('hwnd') and phase == 'other':
-                phase = 'game' if region['hwnd'] == game_window() else 'lobby'
-            allow_pool = phase == 'lobby' or (phase == 'other' and (not region or not game_window()))
-            interval=250 if allow_pool else 100
-            if self.clock.interval()!=interval:
+
+            if self.pending_title and not busy and now >= self.loading_retry_at:
+                captured, title = self.pending_title
+                self.pending_title = None
+                if now - captured < 5 and not self.locked:
+                    self.start(loading=True, frame=title)
+                    return
+
+            interval = 250 if phase == 'lobby' else 100
+            if self.clock.interval() != interval:
                 self.clock.setInterval(interval)
-            item=scene(frame,allow_pool=allow_pool,allow_loading=not self.locked)
-            self.track_pick(item, now)
+            frame = ScreenshotService.capture(region)
+            item = scene(frame, allow_pool=phase == 'lobby', allow_loading=phase == 'game' and not self.locked,
+                         pool_only=phase == 'lobby')
             if self.overlay.manual:
                 if not item or busy:
                     return
@@ -1044,14 +1009,6 @@ class Window(DesktopFrame):
         if self.worker.catalog is not self.catalog:
             self.worker.detail_input=None
             return
-        if self.auto_frame and self.worker.changed is not None and self.locked and current[0] == 'cards':
-            self.offer_scene = current
-            self.pick_region = region or dict(left=0, top=0, width=frame.shape[1], height=frame.shape[0])
-            self.offers = [(x, self.catalog[hit.aid][0] if hit and hit.aid in self.catalog else None)
-                           for x, hit in zip(current[1][0], hits)]
-            self.missing_since = None
-            self.pressed = bool(ctypes.windll.user32.GetAsyncKeyState(1) & 0x8000)
-            self.click_timer.start()
         note = '自动收录已关闭'
         learned = {}
         try:

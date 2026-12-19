@@ -92,6 +92,7 @@ def apply_style(w, colors):
     for control,name in [(w.open_image,'photo'),(w.loading_button,'scan')]:
         control.setIcon(icon(name,values['on']))
     w.setWindowIcon(icon('logo',values['accent'],32))
+    w.build_panel.apply_theme(values)
     if w.tray:
         w.tray.setIcon(w.windowIcon())
     w.update()

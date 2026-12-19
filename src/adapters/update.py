@@ -1,4 +1,5 @@
-﻿import json, re, hashlib
+﻿from concurrent.futures import ThreadPoolExecutor
+import json, re, hashlib
 from datetime import datetime
 from urllib.request import urlopen
 from pathlib import Path
@@ -36,12 +37,17 @@ def download(local,install,folder,read=fetch):
     if not install:
         return '发现新数据：'+info
     extra = BUILD_FILES if all(f in meta['files'] for f in BUILD_FILES) else ()
-    for name in FILES + extra:
+    def retrieve(name):
         spec=meta['files'][name]
         url=BASE+f"data-v{meta['seq']}/{meta['path']}/{name}"
         data=read(url,16*1024*1024)
         if len(data)!=spec['size'] or hashlib.sha256(data).hexdigest()!=spec['sha256']:
             raise ValueError(name+' 校验失败')
+        return name, data
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        verified = list(pool.map(retrieve, FILES + extra))
+    for name, data in verified:
         (folder/name).write_bytes(data)
     (folder/'latest.json').write_bytes(raw)
     return '已更新：'+info
