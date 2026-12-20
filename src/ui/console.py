@@ -1,4 +1,6 @@
 """Shared visual components. No game state or database dependencies."""
+from pathlib import Path
+
 from PySide6.QtCore import Qt,QSize,QRectF,QByteArray
 from PySide6.QtGui import QIcon,QPainter,QPixmap,QColor,QPen
 from PySide6.QtSvg import QSvgRenderer
@@ -42,7 +44,6 @@ QSlider::sub-page:horizontal {background:@primary} QSlider::handle:horizontal {b
 '''
 PATHS={
  'theme':'M12 3A9 9 0 1 0 12 21Q16 21 14 17T18 13Q23 13 20 7Q17 3 12 3 M7 10H8 M10 6H11 M15 7H16',
- 'logo':'M12 1 22 6.5V17.5L12 23 2 17.5V6.5Z M7 7V17 M17 7V17 M7 14 17 10',
  'grid':'M3 3H10V10H3Z M14 3H21V10H14Z M3 14H10V21H3Z M14 14H21V21H14Z',
  'chart':'M3 3V21H22 M8 16V11 M13 16V5 M18 16V8',
  'hud':'M3 4H21V17H3Z M8 21H16 M12 17V21 M7 8H12V12H7Z',
@@ -61,6 +62,8 @@ PATHS={
 
 
 def icon(name,color='#70d8ff',size=20):
+    if name == "logo":
+        return QIcon(str(Path(__file__).resolve().parents[2] / "assets" / "logo.png"))
     svg=f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="none" stroke="{color}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="{PATHS[name]}"/></svg>'
     pix=QPixmap(size*2,size*2);pix.fill(Qt.transparent)
     painter=QPainter(pix)

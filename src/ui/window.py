@@ -217,7 +217,7 @@ class Window(DesktopFrame):
         quit_button=QPushButton('  退出程序');quit_button.clicked.connect(self.exit_app)
         for button,name in ((self.to_tray,'tray'),(quit_button,'exit')):
             button.symbol=name;button.setObjectName('quiet');button.setIcon(icon(name));side.addWidget(button)
-        side.addSpacing(8);side.addWidget(text('   © HexLab  ·  v0.2.5',12))
+        side.addSpacing(8);side.addWidget(text('   © HexLab  ·  v0.2.6',12))
         content=QVBoxLayout();content.setSpacing(0);shell.addLayout(content,1)
         pages=QStackedWidget();content.addWidget(pages,1)
         self.nav.currentRowChanged.connect(pages.setCurrentIndex)

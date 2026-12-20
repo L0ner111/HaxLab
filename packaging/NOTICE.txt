@@ -1,4 +1,4 @@
-﻿HexLab · 海克斯实验室 0.2.5  /  Windows x64
+﻿HexLab · 海克斯实验室 0.2.6  /  Windows x64
 仅供非商业交流。统计快照（选取常规模式文件，未改动原始数据）：czgreat / AramHex Data 16.24
 https://github.com/czgreat/aramhex-data   CC BY-NC 4.0
 https://creativecommons.org/licenses/by-nc/4.0/

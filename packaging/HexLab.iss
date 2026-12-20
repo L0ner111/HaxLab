@@ -3,16 +3,16 @@
 [Setup]
 AppId=HexLab.Desktop
 AppName=HexLab
-AppVersion=0.2.5
+AppVersion=0.2.6
 DefaultDirName={localappdata}\Programs\HexLab
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\dist
 #ifdef Patch
-OutputBaseFilename=HexLab-0.2.5-from-0.2.4-Update
+OutputBaseFilename=HexLab-0.2.6-from-0.2.5-Update
 #else
-OutputBaseFilename=HexLab-0.2.5-win64-Setup
+OutputBaseFilename=HexLab-0.2.6-win64-Setup
 #endif
 SetupIconFile=HexLab.ico
 UninstallDisplayIcon={app}\HexLab.ico
@@ -36,6 +36,7 @@ Source: "{#Models}\PP-OCRv5_mobile_rec\inference.*"; DestDir: "{app}\models\PP-O
 #endif
 Source: "..\src\*.py"; DestDir: "{app}\src"; Flags: recursesubdirs
 Source: "..\src\database\schema.sql"; DestDir: "{app}\src\database"
+Source: "..\assets\logo.png"; DestDir: "{app}\assets"
 Source: "..\assets\bench.npz"; DestDir: "{app}\assets"
 Source: "..\data\demo.csv"; DestDir: "{app}\data"
 Source: "..\data\aramhex\*.json"; DestDir: "{app}\data\aramhex"
@@ -96,7 +97,7 @@ begin
      not FileExists(ExpandConstant('{app}\runtime\pythonw.exe')) or
      not FileExists(ExpandConstant('{app}\models\PP-OCRv5_mobile_rec\inference.json')) or
      not FileExists(ExpandConstant('{app}\models\PP-OCRv5_mobile_det\inference.json')) then begin
-    Result := 'Select the existing HexLab 0.2.4 folder or use the full installer.';
+    Result := 'Select the existing HexLab 0.2.5 folder or use the full installer.';
     exit;
   end;
 #endif
